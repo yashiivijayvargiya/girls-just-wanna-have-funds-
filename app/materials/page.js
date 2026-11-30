@@ -1,10 +1,12 @@
 'use client';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import * as XLSX from 'xlsx';
 import { supabase } from '../../lib/supabaseClient';
 import { useBusiness } from '../../lib/useBusiness';
 import { categoriesFor, UNITS } from '../../lib/templates';
 import { parseAmount, round2 } from '../../lib/amount';
+import { uploadMaterialPhoto } from '../../lib/photos';
 import AmountInput from '../../components/AmountInput';
 import AppNav from '../../components/AppNav';
 
@@ -25,6 +27,7 @@ export default function MaterialsPage() {
   const [msg, setMsg] = useState({ type: '', text: '' });
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState('');
+  const [photoBusy, setPhotoBusy] = useState('');
 
   const currency = settings?.currency || '₹';
   const categories = useMemo(() => categoriesFor(settings?.business_type), [settings]);
@@ -134,6 +137,22 @@ export default function MaterialsPage() {
     load();
   }
 
+  async function addPhoto(m, file) {
+    if (!file) return;
+    setPhotoBusy(m.id);
+    setMsg({ type: '', text: '' });
+    try {
+      await uploadMaterialPhoto(session.user.id, m.id, file);
+      await load();
+    } catch (err) {
+      setMsg({
+        type: 'err',
+        text: 'Could not save the photo: ' + (err.message || err) + (/bucket|not found/i.test(String(err.message)) ? ' (Run the 003 photo SQL file in Supabase first.)' : ''),
+      });
+    }
+    setPhotoBusy('');
+  }
+
   async function remove(m) {
     if (!confirm(`Delete ${m.name}? Its purchase history will be deleted too.`)) return;
     const { error } = await supabase.from('materials').delete().eq('id', m.id);
@@ -153,7 +172,7 @@ export default function MaterialsPage() {
     if (!materials.length) return alert('Nothing to export yet.');
     const matRows = materials.map((m) => ({
       Name: m.name, Variant: m.variant, Category: m.category, Unit: m.unit,
-      'In stock': Number(m.stock), 'Cost per unit': round2(m.unit_cost), 'Stock value': round2(m.stock * m.unit_cost), Notes: m.notes,
+      'In stock': Number(m.stock), 'Cost per unit': round2(m.unit_cost), 'Stock value': round2(m.stock * m.unit_cost), Notes: m.notes, 'Photo link': m.image_url || '',
     }));
     const purRows = purchases.map((p) => ({
       Date: p.purchase_date, Material: p.materials?.name || '', Variant: p.materials?.variant || '', Supplier: p.supplier,
@@ -182,6 +201,9 @@ export default function MaterialsPage() {
       <p className="page-sub">
         Log everything you buy. The app works out what one bead, one gram or one metre costs you, keeps track of stock, and uses these costs to price your products.
       </p>
+      <div style={{ marginBottom: 18 }}>
+        <Link className="btn btn-primary" href="/materials/import">Import a bill (PDF, screenshot or pasted text)</Link>
+      </div>
 
       {loadError && (
         <div className="card">
@@ -303,13 +325,25 @@ export default function MaterialsPage() {
           <div className="empty">{materials.length ? 'Nothing matches your search.' : 'No materials yet. Log your first purchase above.'}</div>
         ) : shown.map((m) => (
           <div className="row-card" key={m.id}>
-            <div>
-              <div className="title">{m.name}{m.variant ? ` — ${m.variant}` : ''}</div>
-              <div className="meta">
-                {m.category || 'Uncategorised'} · <strong>{round2(m.stock)} {m.unit}</strong> in stock · {money(m.unit_cost)} per {m.unit} · worth {money(m.stock * m.unit_cost)}
+            <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
+              {m.image_url ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={m.image_url} alt={m.name} width={56} height={56} style={{ objectFit: 'cover', borderRadius: 10, border: '1px solid var(--line, #e8d9d4)', flex: 'none' }} />
+              ) : (
+                <div style={{ width: 56, height: 56, borderRadius: 10, border: '1px dashed var(--line, #e8d9d4)', flex: 'none' }} aria-hidden="true" />
+              )}
+              <div>
+                <div className="title">{m.name}{m.variant ? ` — ${m.variant}` : ''}</div>
+                <div className="meta">
+                  {m.category || 'Uncategorised'} · <strong>{round2(m.stock)} {m.unit}</strong> in stock · {money(m.unit_cost)} per {m.unit} · worth {money(m.stock * m.unit_cost)}
+                </div>
               </div>
             </div>
             <div className="row-actions">
+              <label style={{ fontSize: 12, padding: '7px 12px', borderRadius: 999, border: '1px solid var(--line, #e8d9d4)', cursor: 'pointer', margin: 0, color: 'var(--ink, #321d27)' }}>
+                {photoBusy === m.id ? 'Saving…' : m.image_url ? 'Change photo' : 'Add photo'}
+                <input type="file" accept="image/*" style={{ display: 'none' }} disabled={photoBusy === m.id} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; addPhoto(m, f); }} />
+              </label>
               <button onClick={() => { setEditing({ ...m }); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>Edit</button>
               <button onClick={() => remove(m)}>Delete</button>
             </div>
