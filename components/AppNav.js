@@ -7,6 +7,7 @@ const LINKS = [
   { id: 'orders', href: '/dashboard', label: 'Orders' },
   { id: 'materials', href: '/materials', label: 'Materials' },
   { id: 'products', href: '/products', label: 'Products' },
+  { id: 'assistant', href: '/assistant', label: 'AI Assistant' },
   { id: 'settings', href: '/settings', label: 'Settings' },
 ];
 
